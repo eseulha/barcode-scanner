@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#172554">
+  <title>바코드 수집기</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root { color-scheme: light; --navy:#172554; --blue:#2563eb; --bg:#f3f6fb; --line:#dbe3ef; --muted:#64748b; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif; background:var(--bg); color:#172033; }
+    header { background:var(--navy); color:white; padding:22px 18px 20px; }
+    header h1 { margin:0; font-size:22px; letter-spacing:-.5px; }
+    header p { margin:7px 0 0; color:#dbeafe; font-size:13px; }
+    main { max-width:620px; margin:0 auto; padding:16px 14px 36px; }
+    .card { background:white; border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px; box-shadow:0 3px 12px #0f172a08; }
+    .row { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+    .label { font-size:14px; font-weight:700; }
+    .sub { color:var(--muted); font-size:12px; line-height:1.5; }
+    #reader { width:100%; overflow:hidden; border-radius:12px; margin-top:12px; background:#0f172a; min-height:100px; }
+    #reader video { border-radius:12px; }
+    button { border:0; border-radius:11px; padding:12px 14px; font-size:14px; font-weight:700; cursor:pointer; }
+    button:disabled { opacity:.45; cursor:not-allowed; }
+    .primary { background:var(--blue); color:white; }
+    .dark { background:var(--navy); color:white; }
+    .light { background:#eaf0fb; color:#1e3a8a; }
+    .danger { background:#fee2e2; color:#991b1b; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+    .actions button { flex:1; min-width:105px; }
+    .status { margin-top:10px; padding:10px 12px; border-radius:10px; background:#eff6ff; color:#1d4ed8; font-size:13px; }
+    .status.error { background:#fef2f2; color:#b91c1c; }
+    .count { font-size:28px; font-weight:800; color:var(--navy); font-variant-numeric:tabular-nums; }
+    .list-head { margin-bottom:12px; }
+    #items { list-style:none; padding:0; margin:0; max-height:330px; overflow:auto; }
+    #items li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:11px 0; border-top:1px solid #edf1f7; }
+    .num { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:15px; overflow-wrap:anywhere; }
+    .time { color:var(--muted); font-size:11px; white-space:nowrap; }
+    .empty { color:var(--muted); text-align:center; padding:24px 8px; font-size:13px; }
+    .privacy { background:#f8fafc; border:1px solid var(--line); border-radius:12px; padding:11px 12px; font-size:12px; color:#475569; line-height:1.55; }
+    .toast { position:fixed; left:50%; bottom:22px; transform:translateX(-50%); background:#111827; color:white; padding:11px 16px; border-radius:99px; font-size:13px; opacity:0; pointer-events:none; transition:opacity .2s; max-width:90vw; text-align:center; }
+    .toast.show { opacity:1; }
+    @media (max-width:380px) { .count { font-size:24px; } button { padding:11px 10px; } }
+  </style>
+</head>
+<body>
+<header>
+  <h1>바코드 수집기</h1>
+  <p>스캔한 바코드 번호를 이 휴대폰에만 저장합니다.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">카메라 스캔</div>
+        <div class="sub">바코드를 화면 안에 맞춰 주세요.</div>
+      </div>
+      <span class="sub">중복 저장 허용</span>
+    </div>
+    <div id="reader"></div>
+    <div class="actions">
+      <button id="startBtn" class="primary" onclick="startScan()">카메라 시작</button>
+      <button id="stopBtn" class="light" onclick="stopScan()" disabled>스캔 중지</button>
+    </div>
+    <div id="status" class="status">카메라 시작을 눌러 스캔을 시작하세요.</div>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div>
+        <div class="label">수집된 바코드</div>
+        <div class="sub">저장된 번호 총 개수</div>
+      </div>
+      <div class="count" id="count">0</div>
+    </div>
+    <div class="actions">
+      <button class="dark" onclick="copyAll()">전체 번호 복사</button>
+      <button class="light" onclick="exportCsv()">CSV 내보내기</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="row list-head">
+      <div>
+        <div class="label">저장 목록</div>
+        <div class="sub">최근 스캔한 번호가 위에 표시됩니다.</div>
+      </div>
+      <button class="danger" onclick="clearAll()">전체 삭제</button>
+    </div>
+    <ul id="items"></ul>
+  </section>
+
+  <div class="privacy">
+    🔒 <b>개인 저장 안내</b><br>
+    번호는 이 브라우저의 로컬 저장공간에만 저장됩니다. 같은 휴대폰이라도 브라우저 데이터 삭제, 앱 초기화 또는 다른 브라우저 사용 시 기록이 사라질 수 있습니다. 중요한 자료는 CSV로 내보내 보관하세요.
+  </div>
+</main>
+<div id="toast" class="toast"></div>
+
+<script>
+  const STORAGE_KEY = 'barcode_collector_records_v1';
+  let records = loadRecords();
+  let scanner = null;
+  let scanning = false;
+  let lastCode = '';
+  let lastAt = 0;
+  let toastTimer = null;
+
+  function loadRecords() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (_) { return []; }
+  }
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+      render();
+    } catch (e) {
+      setStatus('저장 공간이 부족합니다. CSV로 내보낸 뒤 일부 기록을 삭제해 주세요.', true);
+    }
+  }
+  function render() {
+    document.getElementById('count').textContent = records.length.toLocaleString('ko-KR');
+    const list = document.getElementById('items');
+    list.innerHTML = '';
+    if (!records.length) {
+      const li = document.createElement('li');
+      li.className = 'empty';
+      li.textContent = '아직 저장된 바코드가 없습니다.';
+      list.appendChild(li);
+      return;
+    }
+    records.forEach((record, index) => {
+      const li = document.createElement('li');
+      const left = document.createElement('span');
+      left.className = 'num';
+      left.textContent = record.code;
+      const right = document.createElement('span');
+      right.className = 'time';
+      right.textContent = record.time || '';
+      li.append(left, right);
+      list.appendChild(li);
+    });
+  }
+  function setStatus(message, error=false) {
+    const el = document.getElementById('status');
+    el.textContent = message;
+    el.className = error ? 'status error' : 'status';
+  }
+  function toast(message) {
+    const el = document.getElementById('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
+  }
+  function addBarcode(decodedText) {
+    const code = String(decodedText || '').trim();
+    if (!code) return;
+    // 동일한 바코드가 카메라 프레임마다 반복 인식되는 것만 잠시 억제합니다.
+    // 바코드를 치웠다가 다시 비추거나 잠시 후 재스캔하면 중복 저장됩니다.
+    const now = Date.now();
+    if (code === lastCode && now - lastAt < 1800) return;
+    lastCode = code;
+    lastAt = now;
+    records.unshift({ code, time: new Date().toLocaleString('ko-KR') });
+    persist();
+    setStatus('저장 완료: ' + code);
+    if (navigator.vibrate) navigator.vibrate(80);
+    toast('저장됨: ' + code);
+  }
+  async function startScan() {
+    if (scanning) return;
+    if (!window.Html5Qrcode) {
+      setStatus('스캔 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주세요.', true);
+      return;
+    }
+    try {
+      scanner = scanner || new Html5Qrcode('reader');
+      const cameras = await Html5Qrcode.getCameras();
+      if (!cameras || !cameras.length) throw new Error('사용 가능한 카메라를 찾지 못했습니다.');
+      const back = cameras.find(c => /back|rear|environment|후면/i.test(c.label)) || cameras[cameras.length - 1];
+      await scanner.start(
+        back.id,
+        { fps: 10, qrbox: { width: 280, height: 150 }, aspectRatio: 1.5 },
+        addBarcode,
+        () => {}
+      );
+      scanning = true;
+      document.getElementById('startBtn').disabled = true;
+      document.getElementById('stopBtn').disabled = false;
+      setStatus('스캔 중입니다. 바코드를 비추세요.');
+    } catch (e) {
+      setStatus('카메라를 시작할 수 없습니다. 브라우저 카메라 권한과 HTTPS 접속을 확인하세요. (' + (e.message || e) + ')', true);
+    }
+  }
+  async function stopScan() {
+    if (!scanner || !scanning) return;
+    try {
+      await scanner.stop();
+      scanning = false;
+      document.getElementById('startBtn').disabled = false;
+      document.getElementById('stopBtn').disabled = true;
+      setStatus('스캔을 중지했습니다.');
+    } catch (e) {
+      setStatus('스캔 중지 중 오류가 발생했습니다.', true);
+    }
+  }
+  async function copyAll() {
+    if (!records.length) return toast('복사할 번호가 없습니다.');
+    const text = records.map(r => r.code).join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(records.length + '개 번호를 복사했습니다.');
+    } catch (_) {
+      const area = document.createElement('textarea');
+      area.value = text; document.body.appendChild(area); area.select();
+      document.execCommand('copy'); area.remove();
+      toast(records.length + '개 번호를 복사했습니다.');
+    }
+  }
+  function exportCsv() {
+    if (!records.length) return toast('내보낼 번호가 없습니다.');
+    const rows = [['바코드번호','스캔일시'], ...records.map(r => [r.code, r.time])];
+    const csv = '\uFEFF' + rows.map(row => row.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(',')).join('\r\n');
+    const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'barcode_numbers_' + new Date().toISOString().slice(0,10) + '.csv';
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    toast('CSV 파일을 내보냈습니다.');
+  }
+  async function clearAll() {
+    if (!records.length) return toast('삭제할 기록이 없습니다.');
+    if (!confirm('저장된 바코드 ' + records.length + '개를 모두 삭제할까요?')) return;
+    records = [];
+    persist();
+    toast('모든 기록을 삭제했습니다.');
+  }
+  render();
+</script>
+</body>
+</html>
